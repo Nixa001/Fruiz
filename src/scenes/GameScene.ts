@@ -55,6 +55,7 @@ export class GameScene extends Phaser.Scene {
   private nextTier = 1;
   private dropLocked = false;
   private arrivingFruit: Fruit | null = null;
+  private arrivingFruitContact = false;
   private dropReadyAt = 0;
   private aimPointerId: number | null = null;
   private aimTargetX = 0;
@@ -93,6 +94,7 @@ export class GameScene extends Phaser.Scene {
     this.walls = [];
     this.dropLocked = false;
     this.arrivingFruit = null;
+    this.arrivingFruitContact = false;
     this.dropReadyAt = 0;
     this.aimPointerId = null;
     this.gameOverTriggered = false;
@@ -117,6 +119,7 @@ export class GameScene extends Phaser.Scene {
     this.drawBackground();
     this.buildDoodles();
     this.buildWalls();
+    this.matter.world.on('collisionstart', this.onArrivalCollision, this);
     this.drawBowl();
     this.buildPreview();
     this.setupInput();
@@ -309,12 +312,13 @@ export class GameScene extends Phaser.Scene {
       for (const fruit of removed) if (!fruit.isMerging) fruit.destroy();
     }
     this.mergeManager.update();
-    // Le suivant n'est disponible qu'à l'entrée du bol (ou après fusion
-    // avec la pile), jamais sur le seul écoulement d'un délai.
+    // Une pile haute peut arrêter le fruit avant le rebord : son premier
+    // contact physique termine aussi le trajet, sans débloquer en plein vol.
     const arriving = this.arrivingFruit;
     if (arriving && this.time.now >= this.dropReadyAt &&
-        (arriving.isRemoved || arriving.body.bounds.max.y >= this.containerTop)) {
+        (arriving.isRemoved || this.arrivingFruitContact || arriving.body.bounds.max.y >= this.containerTop)) {
       this.arrivingFruit = null;
+      this.arrivingFruitContact = false;
       this.dropLocked = false;
       this.previewSprite.setVisible(true);
       this.refreshPreview();
@@ -383,6 +387,7 @@ export class GameScene extends Phaser.Scene {
     this.time.paused = false;
     if (this.matter.world) this.matter.world.engine.timing.timeScale = 1;
     this.scale.off('resize', this.onResize, this);
+    this.matter.world?.off('collisionstart', this.onArrivalCollision, this);
     this.mergeManager.destroy();
     this.particleManager.destroy();
   }
@@ -700,6 +705,17 @@ export class GameScene extends Phaser.Scene {
     this.updatePreviewPosition();
   }
 
+  private onArrivalCollision(_event: unknown, bodyA: MatterBody, bodyB: MatterBody): void {
+    if (!this.arrivingFruit || this.paused || this.gameOverTriggered) return;
+    const a = bodyA.parent ?? bodyA;
+    const b = bodyB.parent ?? bodyB;
+    const arrivingBody = this.arrivingFruit.body;
+    const other = a === arrivingBody ? b : b === arrivingBody ? a : null;
+    if (other && (other.label === WALL_LABEL || other.plugin?.fruit)) {
+      this.arrivingFruitContact = true;
+    }
+  }
+
   private dropCurrent(): void {
     // Une fusion ailleurs dans le bol ne bloque pas le fruit prêt en main.
     if (this.dropLocked || this.paused || this.gameOverTriggered) return;
@@ -707,6 +723,7 @@ export class GameScene extends Phaser.Scene {
     this.dropReadyAt = this.time.now + GAMEPLAY.drop.cooldownMs;
     const fruit = this.spawnFruit(this.currentTier, this.previewX, this.previewY);
     this.arrivingFruit = fruit;
+    this.arrivingFruitContact = false;
     // Le fruit est excité de tomber
     fruit.express(FruitExpression.EXCITED);
     audioManager.playDrop();
