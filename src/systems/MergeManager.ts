@@ -1,4 +1,4 @@
-import { Fruit, Matter, MatterBody } from '../entities/Fruit';
+import { Fruit, MatterBody } from '../entities/Fruit';
 import { FRUITS, MAX_TIER_MERGE_BONUS, getFruit } from '../data/FruitData';
 import { FruitExpression } from '../types/GameTypes';
 import { FruitEffects } from '../effects/FruitEffects';
@@ -62,8 +62,13 @@ export class MergeManager {
     this.scene.matter.world?.off('collisionstart', this.onCollision, this);
   }
 
-  private onCollision(_event: unknown, bodyA: MatterBody, bodyB: MatterBody): void {
+  private onCollision(event: { pairs: { bodyA: MatterBody; bodyB: MatterBody }[] }): void {
     if (this.scene.paused || this.scene.isGameOver) return;
+    // Phaser transmet en arguments les corps de la dernière paire seulement.
+    for (const pair of event.pairs) this.onPairCollision(pair.bodyA, pair.bodyB);
+  }
+
+  private onPairCollision(bodyA: MatterBody, bodyB: MatterBody): void {
     const a = (bodyA?.parent ?? bodyA)?.plugin?.fruit as Fruit | undefined;
     const b = (bodyB?.parent ?? bodyB)?.plugin?.fruit as Fruit | undefined;
 
@@ -130,8 +135,32 @@ export class MergeManager {
    */
   private touching(a: Fruit, b: Fruit): boolean {
     if (!a.body || !b.body) return false;
-    const parts = a.body.parts.length > 1 ? a.body.parts.slice(1) : [a.body];
-    return parts.some((part) => Matter.Query.collides(part, [b.body]).length > 0);
+    const partsA = a.body.parts.length > 1 ? a.body.parts.slice(1) : [a.body];
+    const partsB = b.body.parts.length > 1 ? b.body.parts.slice(1) : [b.body];
+    // Une tangence n'est pas un chevauchement pour Matter.Query.collides.
+    // Tolérance d'une unité de dessin, appliquée aux vrais morceaux convexes
+    // (jamais au cercle englobant ni au creux d'un fruit composé).
+    const tolerance = Math.min(a.radiusScale, b.radiusScale);
+    return partsA.some(partA => partsB.some(partB => {
+      if (partA.bounds.max.x + tolerance < partB.bounds.min.x ||
+          partB.bounds.max.x + tolerance < partA.bounds.min.x ||
+          partA.bounds.max.y + tolerance < partB.bounds.min.y ||
+          partB.bounds.max.y + tolerance < partA.bounds.min.y) return false;
+      // Bodies.fromVertices/circle fournissent toujours axes et sommets.
+      for (const axis of [...partA.axes!, ...partB.axes!]) {
+        let minA = Infinity, maxA = -Infinity, minB = Infinity, maxB = -Infinity;
+        for (const v of partA.vertices!) {
+          const projection = v.x * axis.x + v.y * axis.y;
+          minA = Math.min(minA, projection); maxA = Math.max(maxA, projection);
+        }
+        for (const v of partB.vertices!) {
+          const projection = v.x * axis.x + v.y * axis.y;
+          minB = Math.min(minB, projection); maxB = Math.max(maxB, projection);
+        }
+        if (minA - maxB > tolerance || minB - maxA > tolerance) return false;
+      }
+      return true;
+    }));
   }
 
   update(): void {

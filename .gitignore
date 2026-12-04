@@ -1,4 +1,30 @@
+# Dépendances et fichiers générés
 node_modules/
 dist/
+.vite/
+*.tsbuildinfo
+coverage/
+*.log
+
+# Livrables Android et fichiers de débogage générés
+*.apk
+*.aab
+/releases/**/mapping.txt
+
+# Clés de signature et configuration privée
+*.keystore
+*.jks
+*.p12
+*.pfx
+keystore.properties
+.env
+.env.*
+!.env.example
+!.env.*.example
+!.env.template
+
+# Réglages locaux et fichiers système
+.idea/
+*.iml
 .DS_Store
 *.local

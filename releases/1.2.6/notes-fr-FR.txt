@@ -1,0 +1,7 @@
+<fr-FR>
+• Correction du fruit suivant qui pouvait rester caché lorsque la pile dépassait le rebord.
+• Détection améliorée des contacts entre fruits identiques, y compris les contacts simultanés.
+• Les fusions restent exécutées une par une, après la fin de l’animation précédente.
+
+Bon jeu sur Fruiz !
+</fr-FR>
