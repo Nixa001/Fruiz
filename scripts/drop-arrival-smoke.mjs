@@ -9,7 +9,7 @@ try {
  await page.evaluate(()=>{const m=window.__game.scene;m.stop('Menu');m.start('Game',{resume:false});});await page.waitForFunction(()=>window.__game.scene.isActive('Game'));
  await page.evaluate(()=>window.__game.scene.getScene('Game').matter.world.pause());
  await page.touchscreen.tap(195,300);await wait(600);
- check('le délai seul ne débloque pas le fruit suivant',(await state()).locked && !(await state()).visible);
+ check('le fruit suivant reste caché au début de la chute',(await state()).locked && !(await state()).visible);
  await page.touchscreen.tap(240,300);check('second lancer refusé avant arrivée',(await state()).n===1);
  await page.evaluate(()=>window.__game.scene.getScene('Game').saveGameState());
  check('trajet enregistré dans la sauvegarde',await page.evaluate(()=>JSON.parse(localStorage.merge_fruits_game).fruits[0].awaitingArrival===true));
@@ -17,13 +17,26 @@ try {
  check('reprise : attente conservée',(await state()).locked && !(await state()).visible);
  await page.touchscreen.tap(240,300);check('reprise : aucun deuxième fruit en vol',(await state()).n===1);
  await page.evaluate(()=>{const g=window.__game.scene.getScene('Game'),f=g.arrivingFruit,M=window.Phaser.Physics.Matter.Matter;M.Body.setPosition(f.body,{x:g.cx,y:f.body.position.y+g.containerTop-f.body.bounds.max.y+1});});
- await page.waitForFunction(()=>!window.__game.scene.getScene('Game').dropLocked);
+ await page.waitForFunction(()=>!window.__game.scene.getScene('Game').dropLocked,{timeout:1200});
  check('arrivée à la calebasse révèle le suivant',(await state()).visible);
  await wait(300);check('aucun lancer automatique du geste refusé',(await state()).n===1);
  await page.touchscreen.tap(240,300);check('nouveau geste accepté après arrivée',(await state()).n===2);
  await page.evaluate(()=>{const g=window.__game.scene.getScene('Game');g.togglePause();});await wait(300);check('pause conserve le verrou',(await state()).locked);
  await page.evaluate(()=>{const g=window.__game.scene.getScene('Game');g.togglePause();g.matter.world.pause();g.arrivingFruit.isRemoved=true;});
- await page.waitForFunction(()=>!window.__game.scene.getScene('Game').dropLocked);
+ await page.waitForFunction(()=>!window.__game.scene.getScene('Game').dropLocked,{timeout:1200});
  check('fruit consommé par une fusion ne bloque pas la suite',(await state()).visible);
+ await page.touchscreen.tap(240,300);
+ await page.evaluate(()=>window.__game.scene.getScene('Game').togglePause());
+ await wait(2200);
+ check('la pause ne fait pas écouler le délai de secours',(await state()).locked && !(await state()).visible);
+ await page.evaluate(()=>{const g=window.__game.scene.getScene('Game');g.togglePause();g.matter.world.pause();});
+ await wait(600);
+ check('le délai de secours attend du temps de jeu après la reprise',(await state()).locked);
+ await page.waitForFunction(()=>!window.__game.scene.getScene('Game').dropLocked,{timeout:3000})
+  .catch(error=>{throw new Error('le fruit suivant reste bloqué sans arrivée après deux secondes de jeu',{cause:error});});
+ check('le délai de secours rend le fruit suivant visible',(await state()).visible);
+ const before=(await state()).n;
+ await page.touchscreen.tap(200,300);
+ check('le lancer suivant est accepté après le délai de secours',(await state()).n===before+1);
  check('aucune erreur JavaScript',errors.length===0);
 }finally{await browser.close();}

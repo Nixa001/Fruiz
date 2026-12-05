@@ -57,6 +57,7 @@ export class GameScene extends Phaser.Scene {
   private arrivingFruit: Fruit | null = null;
   private arrivingFruitContact = false;
   private dropReadyAt = 0;
+  private arrivalTimeLeftMs: number = GAMEPLAY.drop.arrivalTimeoutMs;
   private aimPointerId: number | null = null;
   private aimTargetX = 0;
   private guideShape = '';
@@ -96,6 +97,7 @@ export class GameScene extends Phaser.Scene {
     this.arrivingFruit = null;
     this.arrivingFruitContact = false;
     this.dropReadyAt = 0;
+    this.arrivalTimeLeftMs = GAMEPLAY.drop.arrivalTimeoutMs;
     this.aimPointerId = null;
     this.gameOverTriggered = false;
     this.paused = false;
@@ -312,11 +314,13 @@ export class GameScene extends Phaser.Scene {
       for (const fruit of removed) if (!fruit.isMerging) fruit.destroy();
     }
     this.mergeManager.update();
-    // Une pile haute peut arrêter le fruit avant le rebord : son premier
-    // contact physique termine aussi le trajet, sans débloquer en plein vol.
+    // Le rebord ou le premier contact termine le trajet. Si aucun des deux
+    // n'est détecté, limiter l'attente au temps écoulé en jeu actif.
     const arriving = this.arrivingFruit;
+    if (arriving) this.arrivalTimeLeftMs -= delta;
     if (arriving && this.time.now >= this.dropReadyAt &&
-        (arriving.isRemoved || this.arrivingFruitContact || arriving.body.bounds.max.y >= this.containerTop)) {
+        (arriving.isRemoved || this.arrivingFruitContact || arriving.body.bounds.max.y >= this.containerTop ||
+         this.arrivalTimeLeftMs <= 0)) {
       this.arrivingFruit = null;
       this.arrivingFruitContact = false;
       this.dropLocked = false;
@@ -721,13 +725,14 @@ export class GameScene extends Phaser.Scene {
     if (this.dropLocked || this.paused || this.gameOverTriggered) return;
     this.dropLocked = true;
     this.dropReadyAt = this.time.now + GAMEPLAY.drop.cooldownMs;
+    this.arrivalTimeLeftMs = GAMEPLAY.drop.arrivalTimeoutMs;
     const fruit = this.spawnFruit(this.currentTier, this.previewX, this.previewY);
     this.arrivingFruit = fruit;
     this.arrivingFruitContact = false;
     // Le fruit est excité de tomber
     fruit.express(FruitExpression.EXCITED);
     audioManager.playDrop();
-    // Le suivant reste caché jusqu'à l'arrivée de ce fruit au niveau du bol.
+    // Le suivant reste caché pendant la chute, dans la limite du délai de secours.
     // La file est avancée immédiatement pour conserver une reprise cohérente.
     this.currentTier = this.nextTier;
     this.nextTier = rollSpawnTier();
